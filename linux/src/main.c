@@ -5,6 +5,7 @@
 #include "tr_omarchy.h"
 #include "panel/tr_panel.h"
 #include "tr_tailscale.h"
+#include "x11/tr_x11.h"
 
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -252,6 +253,11 @@ static void print_local_diagnostics(void) {
            (wl_dpy && wl_dpy[0]) ? wl_dpy : "unset",
            (hypr_sig && hypr_sig[0]) ? "yes" : "no");
 
+    if (tr_x11_active()) {
+        const char *dpy = getenv("DISPLAY");
+        printf("Backend:    x11, DISPLAY=%s\n", (dpy && dpy[0]) ? dpy : "unset");
+    }
+
     const char *render_state = "none";
     struct stat st;
     if (stat("/dev/dri/renderD128", &st) == 0) {
@@ -275,9 +281,11 @@ static void print_local_diagnostics(void) {
     }
 
     const char *pw_state = probe_pipewire_state();
-    bool has_wl_clip = has_executable_in_path("wl-copy") && has_executable_in_path("wl-paste");
-    printf("Subsystems: pipewire=%s, wl-clipboard=%s\n",
-           pw_state, has_wl_clip ? "ok" : "missing");
+    bool has_clip = tr_x11_active()
+        ? has_executable_in_path("xclip")
+        : has_executable_in_path("wl-copy") && has_executable_in_path("wl-paste");
+    printf("Subsystems: pipewire=%s, %s=%s\n", pw_state,
+           tr_x11_active() ? "xclip" : "wl-clipboard", has_clip ? "ok" : "missing");
     printf("Logs:       journalctl --user -u tailremote-host.service -n 50 --no-pager\n");
 }
 
@@ -352,7 +360,7 @@ static const char *detect_platform_tag(const tr_jv_t *status_root) {
     if (detect_hyprland()) {
         return "linux/hyprland";
     }
-    return "linux/wayland";
+    return tr_x11_active() ? "linux/x11" : "linux/wayland";
 }
 
 static int cmd_status(int argc, char **argv) {

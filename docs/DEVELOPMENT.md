@@ -35,6 +35,20 @@ cmake --build linux/build
 ctest --test-dir linux/build --output-on-failure
 ```
 
+### X11 / Server without a GPU (Debian, Ubuntu)
+When the XCB and x264 development packages are present, the Linux host also supports X11 desktops (Xorg, TigerVNC, Xvfb) and falls back to software H.264 when NVENC and VA-API are unavailable:
+
+```sh
+sudo apt install cmake ninja-build gcc pkg-config libwayland-dev libwayland-bin wayland-protocols \
+  libssl-dev libpipewire-0.3-dev libx264-dev libxcb1-dev libxcb-shm0-dev libxcb-damage0-dev \
+  libxcb-xfixes0-dev libxcb-randr0-dev libxcb-xtest0-dev xclip
+cmake -S linux -B out -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build out
+DISPLAY=:1 ./out/tailremote up --web-dir web
+```
+
+X11 is selected when `DISPLAY` is set and no Wayland session is detected; set `TAILREMOTE_BACKEND=x11` or `wayland` to override. Virtual displays and the native Hub UI remain Hyprland / Wayland only. `linux/packaging/tailremote-host-x11.service` is a sample user service.
+
 ### Slim WebRTC Source Build (macOS Benchmark / Receiver Harness Only)
 Production macOS, Windows, and Linux builds use the in-tree C `tailrtc/` engine. If you want to run the macOS head-to-head `MediaTransport` benchmark against libwebrtc M158 as a reference receiver:
 

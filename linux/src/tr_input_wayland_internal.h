@@ -86,6 +86,7 @@ struct tr_input {
 };
 
 uint32_t tr_input_now_ms(void);
+uint32_t tr_input_dom_code_to_evdev(const char *code);
 bool tr_input_key_bitset_get(const uint64_t bits[4], uint32_t keycode);
 void tr_input_key_bitset_set(uint64_t bits[4], uint32_t keycode, bool down);
 int tr_input_upload_xkb_keymap(struct zwp_virtual_keyboard_v1 *vkbd);
