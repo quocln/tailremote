@@ -17,6 +17,10 @@ pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 pkg_check_modules(PIPEWIRE QUIET IMPORTED_TARGET libpipewire-0.3)
+# Optional: X11 desktops (Xorg, TigerVNC, Xvfb) and software H.264 for hosts without a GPU
+pkg_check_modules(XCB QUIET IMPORTED_TARGET xcb xcb-shm xcb-damage xcb-xfixes xcb-randr xcb-xtest)
+pkg_check_modules(PULSE QUIET IMPORTED_TARGET libpulse)
+pkg_check_modules(X264 QUIET IMPORTED_TARGET x264)
 
 set(TR_WL_GENERATED_HDRS "")
 set(TR_WL_GENERATED_SRCS "")
@@ -185,6 +189,30 @@ if(PIPEWIRE_FOUND)
   target_link_libraries(tailremote PRIVATE PkgConfig::PIPEWIRE)
 endif()
 
+if(PULSE_FOUND)
+  target_sources(tailremote PRIVATE src/tr_audio_pulse.c)
+  target_compile_definitions(tailremote PRIVATE TAILREMOTE_HAS_PULSE=1)
+  target_link_libraries(tailremote PRIVATE PkgConfig::PULSE)
+endif()
+
+if(XCB_FOUND)
+  target_sources(tailremote PRIVATE
+    src/x11/tr_x11.c
+    src/x11/tr_x11_capture.c
+    src/x11/tr_x11_input.c
+    src/x11/tr_x11_panel.c
+  )
+  target_compile_definitions(tailremote PRIVATE TAILREMOTE_HAS_X11=1)
+  target_link_libraries(tailremote PRIVATE PkgConfig::XCB)
+endif()
+if(X264_FOUND)
+  target_sources(tailremote PRIVATE src/encoder/tr_encoder_x264.c)
+  # Per-pixel loops: -Os would leave them unvectorized
+  set_source_files_properties(src/encoder/tr_encoder_x264.c PROPERTIES COMPILE_OPTIONS "-O3")
+  target_compile_definitions(tailremote PRIVATE TAILREMOTE_HAS_X264=1)
+  target_link_libraries(tailremote PRIVATE PkgConfig::X264)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(test_transfer_pacer tests/test_transfer_pacer.c)
@@ -201,6 +229,15 @@ if(BUILD_TESTING)
   )
   target_compile_options(test_input_keymap PRIVATE -Wall -Wextra -Werror)
   add_test(NAME test_input_keymap COMMAND test_input_keymap)
+
+  if(X264_FOUND)
+    add_executable(test_encoder_x264 tests/test_encoder_x264.c src/encoder/tr_encoder_x264.c)
+    target_include_directories(test_encoder_x264 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_compile_definitions(test_encoder_x264 PRIVATE _GNU_SOURCE)
+    target_compile_options(test_encoder_x264 PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(test_encoder_x264 PRIVATE PkgConfig::X264)
+    add_test(NAME test_encoder_x264 COMMAND test_encoder_x264)
+  endif()
 
   add_executable(test_proc
     tests/test_proc.c

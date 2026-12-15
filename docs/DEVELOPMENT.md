@@ -35,6 +35,33 @@ cmake --build linux/build
 ctest --test-dir linux/build --output-on-failure
 ```
 
+### X11 / Server without a GPU (Debian, Ubuntu)
+When the XCB and x264 development packages are present, the Linux host also supports X11 desktops (Xorg, TigerVNC, Xvfb) and falls back to software H.264 when NVENC and VA-API are unavailable:
+
+```sh
+sudo apt install cmake ninja-build gcc pkg-config libwayland-dev libwayland-bin wayland-protocols \
+  libssl-dev libpipewire-0.3-dev libpulse-dev libx264-dev libxcb1-dev libxcb-shm0-dev libxcb-damage0-dev \
+  libxcb-xfixes0-dev libxcb-randr0-dev libxcb-xtest0-dev xclip
+cmake -S linux -B out -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build out
+DISPLAY=:1 ./out/tailremote up --web-dir web
+```
+
+X11 is selected when `DISPLAY` is set and no Wayland session is detected; set `TAILREMOTE_BACKEND=x11` or `wayland` to override. The Hub UI (`tailremote panel`) works on both; virtual displays remain Hyprland only.
+
+To run it as a user service with an entry in the applications menu (the launcher opens the Hub):
+
+```sh
+sudo install -Dm755 -s out/tailremote /usr/local/bin/tailremote
+sudo mkdir -p /usr/local/share/tailremote && sudo cp -r web /usr/local/share/tailremote/
+install -Dm644 linux/packaging/tailremote-host-x11.service ~/.config/systemd/user/tailremote-host.service
+install -Dm644 linux/packaging/tailremote-x11.desktop ~/.local/share/applications/tailremote.desktop
+sudo tailscale set --operator=$USER   # lets the service publish its HTTPS URL
+systemctl --user daemon-reload && systemctl --user enable --now tailremote-host.service
+```
+
+Set `DISPLAY` in the service to the display you want to share. Without operator rights, add `--no-serve` to `ExecStart` and run `sudo tailscale serve --bg --https=7443 http://127.0.0.1:7442` once.
+
 ### Slim WebRTC Source Build (macOS Benchmark / Receiver Harness Only)
 Production macOS, Windows, and Linux builds use the in-tree C `tailrtc/` engine. If you want to run the macOS head-to-head `MediaTransport` benchmark against libwebrtc M158 as a reference receiver:
 

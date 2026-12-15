@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tr_panel_view.h"
+#include "x11/tr_x11.h"
 
 #include <limits.h>
 #include <pthread.h>
@@ -70,6 +71,8 @@ typedef struct {
 typedef struct {
     tr_gfx_t gfx;
     tr_panel_config_t cfg;
+
+    struct tr_x11_panel *x11; /* set instead of the Wayland objects on X11 */
 
     struct wl_display *display;
     struct wl_registry *registry;
@@ -185,6 +188,38 @@ void tr_panel_action_copy_direct_url(tr_wl_panel_t *p);
 void tr_panel_relayout(tr_wl_panel_t *p);
 void tr_panel_action_commit_port_edit(tr_wl_panel_t *p);
 void tr_panel_handle_click(tr_wl_panel_t *p, tr_hit_t hit);
+
+/* Window-system independent input, fed by the Wayland listeners and the X11 event loop */
+void tr_panel_input_motion(tr_wl_panel_t *p, double x, double y);
+void tr_panel_input_leave(tr_wl_panel_t *p);
+bool tr_panel_input_press(tr_wl_panel_t *p); /* false: the header was hit, start a window move */
+void tr_panel_input_release(tr_wl_panel_t *p);
+void tr_panel_input_scroll(tr_wl_panel_t *p, double delta);
+void tr_panel_input_key(tr_wl_panel_t *p, uint32_t evdev_key); /* reads p->kbd_mods (XKB masks) */
+void tr_panel_input_resize(tr_wl_panel_t *p, int width, int height);
+
+/* X11 window (x11/tr_x11_panel.c) */
+typedef enum {
+    TR_X11_PANEL_OPENED,
+    TR_X11_PANEL_FAILED,
+    TR_X11_PANEL_ALREADY_RUNNING, /* the existing Hub window was raised instead */
+} tr_x11_panel_open_t;
+
+#ifdef TAILREMOTE_HAS_X11
+tr_x11_panel_open_t tr_x11_panel_open(tr_wl_panel_t *p);
+int tr_x11_panel_fd(const tr_wl_panel_t *p);
+bool tr_x11_panel_dispatch(tr_wl_panel_t *p); /* false when the connection is lost */
+void tr_x11_panel_present(tr_wl_panel_t *p);
+void tr_x11_panel_set_cursor(tr_wl_panel_t *p, bool pointer_hand);
+void tr_x11_panel_close(tr_wl_panel_t *p);
+#else
+static inline tr_x11_panel_open_t tr_x11_panel_open(tr_wl_panel_t *p) { (void)p; return TR_X11_PANEL_FAILED; }
+static inline int tr_x11_panel_fd(const tr_wl_panel_t *p) { (void)p; return -1; }
+static inline bool tr_x11_panel_dispatch(tr_wl_panel_t *p) { (void)p; return false; }
+static inline void tr_x11_panel_present(tr_wl_panel_t *p) { (void)p; }
+static inline void tr_x11_panel_set_cursor(tr_wl_panel_t *p, bool hand) { (void)p; (void)hand; }
+static inline void tr_x11_panel_close(tr_wl_panel_t *p) { (void)p; }
+#endif
 
 extern const struct xdg_surface_listener tr_panel_xdg_surface_listener;
 extern const struct xdg_toplevel_listener tr_panel_xdg_toplevel_listener;

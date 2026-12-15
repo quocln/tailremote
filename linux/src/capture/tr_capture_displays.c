@@ -5,6 +5,7 @@
 #include "tr_capture_internal.h"
 #include "tr_json.h"
 #include "tr_proc.h"
+#include "x11/tr_x11.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -24,6 +25,7 @@ static int run_hyprctl(const char *const argv[], char **out_buf, size_t *out_len
 }
 
 int tr_capture_list_displays(tr_display_t *out, int max_out) {
+    TR_X11_DISPATCH(tr_x11_capture_list_displays(out, max_out));
     if (!out || max_out <= 0) {
         return -1;
     }
@@ -90,6 +92,7 @@ int tr_capture_list_displays(tr_display_t *out, int max_out) {
 
 int tr_capture_ensure_headless(int width, int height, int fps, float scale,
                                char *out_name, size_t out_cap) {
+    TR_X11_DISPATCH(-1 /* no virtual outputs on X11 */);
     if (width <= 0)  width = 1920;
     if (height <= 0) height = 1080;
     if (fps <= 0)    fps = 60;
@@ -160,6 +163,7 @@ int tr_capture_ensure_headless(int width, int height, int fps, float scale,
 }
 
 int tr_capture_remove_headless(const char *name) {
+    TR_X11_DISPATCH(-1);
     const char *target = (name && name[0]) ? name : "TAILREMOTE";
     const char *argv[] = {"hyprctl", "output", "remove", target, NULL};
     return run_hyprctl(argv, NULL, NULL);

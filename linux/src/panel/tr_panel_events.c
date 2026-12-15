@@ -42,6 +42,10 @@ static bool hit_equal(tr_hit_t a, tr_hit_t b) {
 }
 
 static void update_cursor_shape(tr_wl_panel_t *p, bool pointer_hand) {
+    if (p->x11) {
+        tr_x11_panel_set_cursor(p, pointer_hand);
+        return;
+    }
     if (!p->pointer || !p->gfx.has_wlcursor || !p->cursor_theme || !p->cursor_surface) {
         return;
     }
@@ -90,11 +94,7 @@ const struct xdg_surface_listener tr_panel_xdg_surface_listener = {
     .configure = on_xdg_surface_configure,
 };
 
-static void on_xdg_toplevel_configure(void *data, struct xdg_toplevel *toplevel,
-                                      int32_t width, int32_t height, struct wl_array *states) {
-    (void)toplevel;
-    (void)states;
-    tr_wl_panel_t *p = (tr_wl_panel_t *)data;
+void tr_panel_input_resize(tr_wl_panel_t *p, int width, int height) {
     if (width > 0 && height > 0) {
         int nw = (width < TR_PANEL_MIN_W) ? TR_PANEL_MIN_W : (width > TR_PANEL_MAX_W ? TR_PANEL_MAX_W : width);
         int nh = (height < TR_PANEL_MIN_H) ? TR_PANEL_MIN_H : height;
@@ -104,6 +104,13 @@ static void on_xdg_toplevel_configure(void *data, struct xdg_toplevel *toplevel,
             tr_panel_relayout(p);
         }
     }
+}
+
+static void on_xdg_toplevel_configure(void *data, struct xdg_toplevel *toplevel,
+                                      int32_t width, int32_t height, struct wl_array *states) {
+    (void)toplevel;
+    (void)states;
+    tr_panel_input_resize((tr_wl_panel_t *)data, width, height);
 }
 
 static void on_xdg_toplevel_close(void *data, struct xdg_toplevel *toplevel) {
@@ -193,28 +200,54 @@ static void on_pointer_enter(void *data, struct wl_pointer *pointer, uint32_t se
     p->dirty = true;
 }
 
-static void on_pointer_leave(void *data, struct wl_pointer *pointer, uint32_t serial,
-                             struct wl_surface *surface) {
-    (void)pointer; (void)serial; (void)surface;
-    tr_wl_panel_t *p = (tr_wl_panel_t *)data;
+void tr_panel_input_leave(tr_wl_panel_t *p) {
     p->ptr_inside = false;
     p->hovered = (tr_hit_t){ TR_HIT_NONE, -1 };
     p->pressed = (tr_hit_t){ TR_HIT_NONE, -1 };
     p->dirty = true;
 }
 
-static void on_pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time,
-                              wl_fixed_t sx, wl_fixed_t sy) {
-    (void)pointer; (void)time;
-    tr_wl_panel_t *p = (tr_wl_panel_t *)data;
-    p->ptr_x = wl_fixed_to_double(sx);
-    p->ptr_y = wl_fixed_to_double(sy);
+static void on_pointer_leave(void *data, struct wl_pointer *pointer, uint32_t serial,
+                             struct wl_surface *surface) {
+    (void)pointer; (void)serial; (void)surface;
+    tr_panel_input_leave((tr_wl_panel_t *)data);
+}
+
+void tr_panel_input_motion(tr_wl_panel_t *p, double x, double y) {
+    p->ptr_x = x;
+    p->ptr_y = y;
     tr_hit_t nh = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
     if (!hit_equal(nh, p->hovered)) {
         p->hovered = nh;
         update_cursor_shape(p, hit_is_interactive(nh));
         p->dirty = true;
     }
+}
+
+static void on_pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time,
+                              wl_fixed_t sx, wl_fixed_t sy) {
+    (void)pointer; (void)time;
+    tr_panel_input_motion((tr_wl_panel_t *)data, wl_fixed_to_double(sx), wl_fixed_to_double(sy));
+}
+
+bool tr_panel_input_press(tr_wl_panel_t *p) {
+    tr_hit_t h = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
+    if (h.kind == TR_HIT_HEADER_DRAG && (p->x11 || (p->xdg_toplevel && p->seat))) {
+        return false;
+    }
+    p->pressed = h;
+    p->dirty = true;
+    return true;
+}
+
+void tr_panel_input_release(tr_wl_panel_t *p) {
+    tr_hit_t h = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
+    tr_hit_t was = p->pressed;
+    p->pressed = (tr_hit_t){ TR_HIT_NONE, -1 };
+    if (hit_equal(h, was) && h.kind != TR_HIT_NONE) {
+        tr_panel_handle_click(p, h);
+    }
+    p->dirty = true;
 }
 
 static void on_pointer_button(void *data, struct wl_pointer *pointer, uint32_t serial,
@@ -224,30 +257,15 @@ static void on_pointer_button(void *data, struct wl_pointer *pointer, uint32_t s
     if (button != BTN_LEFT) return;
 
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
-        tr_hit_t h = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
-        if (h.kind == TR_HIT_HEADER_DRAG && p->xdg_toplevel && p->seat) {
+        if (!tr_panel_input_press(p) && !p->x11) {
             xdg_toplevel_move(p->xdg_toplevel, p->seat, serial);
-            return;
         }
-        p->pressed = h;
-        p->dirty = true;
     } else if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
-        tr_hit_t h = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
-        tr_hit_t was = p->pressed;
-        p->pressed = (tr_hit_t){ TR_HIT_NONE, -1 };
-        if (hit_equal(h, was) && h.kind != TR_HIT_NONE) {
-            tr_panel_handle_click(p, h);
-        }
-        p->dirty = true;
+        tr_panel_input_release(p);
     }
 }
 
-static void on_pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
-                            uint32_t axis, wl_fixed_t value) {
-    (void)pointer; (void)time;
-    tr_wl_panel_t *p = (tr_wl_panel_t *)data;
-    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
-    double delta = wl_fixed_to_double(value) * 2.2;
+void tr_panel_input_scroll(tr_wl_panel_t *p, double delta) {
     double max_sc = tr_panel_max_peers_scroll(&p->layout, p->state.peer_count);
     double ns = p->scroll_y + delta;
     if (ns < 0.0) ns = 0.0;
@@ -257,6 +275,13 @@ static void on_pointer_axis(void *data, struct wl_pointer *pointer, uint32_t tim
         p->hovered = tr_panel_hit_test(&p->layout, &p->state, p->scroll_y, p->ptr_x, p->ptr_y);
         p->dirty = true;
     }
+}
+
+static void on_pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
+                            uint32_t axis, wl_fixed_t value) {
+    (void)pointer; (void)time;
+    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
+    tr_panel_input_scroll((tr_wl_panel_t *)data, wl_fixed_to_double(value) * 2.2);
 }
 
 static void on_pointer_frame(void *data, struct wl_pointer *pointer) {
@@ -322,12 +347,7 @@ static int keycode_to_digit(uint32_t key) {
     return -1;
 }
 
-static void on_keyboard_key(void *data, struct wl_keyboard *kbd, uint32_t serial,
-                            uint32_t time, uint32_t key, uint32_t state) {
-    (void)kbd; (void)serial; (void)time;
-    tr_wl_panel_t *p = (tr_wl_panel_t *)data;
-    if (state != WL_KEYBOARD_KEY_STATE_PRESSED) return;
-
+void tr_panel_input_key(tr_wl_panel_t *p, uint32_t key) {
     if (p->state.port_editing) {
         if (key == TR_KEY_ESC) {
             p->state.port_editing = false;
@@ -381,6 +401,13 @@ static void on_keyboard_key(void *data, struct wl_keyboard *kbd, uint32_t serial
         p->last_refresh_ms = tr_panel_monotonic_ms();
         tr_panel_show_toast(p, "Devices refreshed", 1400);
     }
+}
+
+static void on_keyboard_key(void *data, struct wl_keyboard *kbd, uint32_t serial,
+                            uint32_t time, uint32_t key, uint32_t state) {
+    (void)kbd; (void)serial; (void)time;
+    if (state != WL_KEYBOARD_KEY_STATE_PRESSED) return;
+    tr_panel_input_key((tr_wl_panel_t *)data, key);
 }
 
 static void on_keyboard_repeat_info(void *data, struct wl_keyboard *kbd, int32_t rate, int32_t delay) {

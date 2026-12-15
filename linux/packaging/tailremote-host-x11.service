@@ -1,0 +1,18 @@
+[Unit]
+Description=TailRemote Host (X11 desktop, software H.264)
+Documentation=https://github.com/LewisOrton/tailremote
+After=network-online.target
+
+[Service]
+Type=simple
+# The X display to share, e.g. :1 for the first TigerVNC session.
+Environment=DISPLAY=:1
+Environment=TAILREMOTE_BACKEND=x11
+ExecStart=/usr/local/bin/tailremote up
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

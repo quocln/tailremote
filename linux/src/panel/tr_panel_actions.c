@@ -9,6 +9,10 @@ enum {
     TR_CLIP_TIMEOUT_MS = 2000,
 };
 
+static const char *copy_tool_hint(void) {
+    return tr_x11_active() ? "Install xclip to copy" : "Install wl-clipboard to copy";
+}
+
 void tr_panel_show_toast(tr_wl_panel_t *p, const char *msg, int64_t duration_ms) {
     snprintf(p->state.toast_text, sizeof(p->state.toast_text), "%s", msg);
     p->state.toast_until_ms = tr_panel_monotonic_ms() + duration_ms;
@@ -224,6 +228,7 @@ static bool detect_hyprland(void) {
 
 static void action_ai_fix(tr_wl_panel_t *p) {
     const char *platform_label = p->theme.detected ? "Linux/Omarchy"
+                               : tr_x11_active()   ? "Linux/X11"
                                : detect_hyprland() ? "Linux/Hyprland"
                                                    : "Linux/Wayland";
     const char *ts_status = p->state.network_error[0] ? p->state.network_error
@@ -234,20 +239,21 @@ static void action_ai_fix(tr_wl_panel_t *p) {
              "Help me troubleshoot TailRemote on %s (host: %s). "
              "Status: Tailscale=%s; tailremote host=%s%s%s. "
              "Please help get Tailscale (tailscale up / serve), hardware video encoding "
-             "(NVENC / VA-API), and Hyprland screen capture working cleanly.",
+             "(NVENC / VA-API), and %s screen capture working cleanly.",
              platform_label,
              p->state.hostname[0] ? p->state.hostname : "linux-host",
              ts_status,
              p->state.host_running ? "reachable" : "not reachable",
              p->state.direct_error[0] ? "; directError=" : "",
-             p->state.direct_error[0] ? p->state.direct_error : "");
+             p->state.direct_error[0] ? p->state.direct_error : "",
+             tr_x11_active() ? "X11" : "Hyprland");
 
     char cli[32] = { 0 };
     pid_t copy_pid = -1;
     pid_t helper_pid = -1;
     (void)tr_omarchy_launch_ai_fix_async(prompt, cli, sizeof(cli), &copy_pid, &helper_pid);
     if (copy_pid <= 0 && helper_pid <= 0) {
-        tr_panel_show_toast(p, "Install wl-clipboard to copy", 2400);
+        tr_panel_show_toast(p, copy_tool_hint(), 2400);
         return;
     }
 
@@ -277,7 +283,7 @@ void tr_panel_action_copy_url(tr_wl_panel_t *p) {
     if (pid > 0) {
         panel_track_clip_copy(p, pid, TR_CLIP_OP_SHARE_URL, 0, NULL);
     } else {
-        tr_panel_show_toast(p, "Install wl-clipboard to copy", 2200);
+        tr_panel_show_toast(p, copy_tool_hint(), 2200);
     }
 }
 
@@ -290,7 +296,7 @@ void tr_panel_action_copy_direct_url(tr_wl_panel_t *p) {
     if (pid > 0) {
         panel_track_clip_copy(p, pid, TR_CLIP_OP_DIRECT_URL, 0, NULL);
     } else {
-        tr_panel_show_toast(p, "Install wl-clipboard to copy", 2200);
+        tr_panel_show_toast(p, copy_tool_hint(), 2200);
     }
 }
 
@@ -411,7 +417,7 @@ static void action_peer_copy_url(tr_wl_panel_t *p, int idx) {
     if (pid > 0) {
         panel_track_clip_copy(p, pid, TR_CLIP_OP_PEER_URL, 0, peer->id);
     } else {
-        tr_panel_show_toast(p, "Install wl-clipboard to copy", 2200);
+        tr_panel_show_toast(p, copy_tool_hint(), 2200);
     }
 }
 

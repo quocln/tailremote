@@ -1,5 +1,6 @@
 #include "tr_input_keymap.h"
 #include "tr_input_wayland_internal.h"
+#include "x11/tr_x11.h"
 
 bool tr_input_key_bitset_get(const uint64_t bits[4], uint32_t keycode) {
     if (keycode >= 256) {
@@ -20,7 +21,7 @@ void tr_input_key_bitset_set(uint64_t bits[4], uint32_t keycode, bool down) {
     }
 }
 
-static uint32_t dom_code_to_evdev(const char *code) {
+uint32_t tr_input_dom_code_to_evdev(const char *code) {
     if (!code || !code[0]) {
         return 0;
     }
@@ -208,11 +209,12 @@ int tr_input_upload_xkb_keymap(struct zwp_virtual_keyboard_v1 *vkbd) {
 }
 
 void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods) {
+    TR_X11_DISPATCH(tr_x11_input_key(in, dom_code, down, mods));
     if (!in || !dom_code) {
         return;
     }
 
-    const uint32_t keycode = dom_code_to_evdev(dom_code);
+    const uint32_t keycode = tr_input_dom_code_to_evdev(dom_code);
     if (keycode == 0) {
         return;
     }

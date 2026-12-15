@@ -1,5 +1,6 @@
 #include "tr_input.h"
 #include "tr_proc.h"
+#include "x11/tr_x11.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -126,7 +127,10 @@ int tr_clipboard_read(char *mime_out, size_t mime_cap, uint8_t **data_out, size_
     *len_out = 0;
 
     /* Probe advertised MIME types first */
-    const char *list_argv[] = { "wl-paste", "--list-types", NULL };
+    const bool x11 = tr_x11_active();
+    const char *const wl_list_argv[] = { "wl-paste", "--list-types", NULL };
+    const char *const x11_list_argv[] = { "xclip", "-selection", "clipboard", "-o", "-t", "TARGETS", NULL };
+    const char *const *list_argv = x11 ? x11_list_argv : wl_list_argv;
     uint8_t *types_buf = NULL;
     size_t types_len = 0;
     const char *chosen_mime = NULL;
@@ -163,7 +167,11 @@ int tr_clipboard_read(char *mime_out, size_t mime_cap, uint8_t **data_out, size_
     const bool is_text = (strncmp(mime_copy, "text/", 5) == 0) ||
                          (strcmp(mime_copy, "UTF8_STRING") == 0);
     int rc = -1;
-    if (is_text) {
+    if (x11) {
+        const char *argv[] = { "xclip", "-selection", "clipboard", "-o", "-t",
+                               chosen_mime ? mime_copy : "UTF8_STRING", NULL };
+        rc = run_capture_stdout(argv, TR_CLIP_TIMEOUT_MS, TR_CLIP_MAX_BYTES, data_out, len_out);
+    } else if (is_text) {
         const char *argv[] = { "wl-paste", "--no-newline", "--type", mime_copy, NULL };
         rc = run_capture_stdout(argv, TR_CLIP_TIMEOUT_MS, TR_CLIP_MAX_BYTES, data_out, len_out);
         if (rc != 0) {
@@ -233,6 +241,13 @@ int tr_clipboard_write(const char *mime, const uint8_t *data, size_t len) {
         close(pipefd[1]);
         tr_proc_close_fds_from(3);
 
+        if (tr_x11_active()) {
+            /* xclip offers a single target; X11 toolkits ask for UTF8_STRING when pasting text */
+            char *target = strncmp(mime_buf, "text/plain", 10) == 0 ? "UTF8_STRING" : mime_buf;
+            char *argv[] = { "xclip", "-selection", "clipboard", "-i", "-t", target, NULL };
+            execvp(argv[0], argv);
+            _exit(127);
+        }
         char *argv[] = { "wl-copy", "--type", mime_buf, NULL };
         execvp(argv[0], argv);
         _exit(127);

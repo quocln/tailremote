@@ -182,7 +182,17 @@ static void handle_omarchy_inotify(tr_wl_panel_t *p) {
     p->dirty = true;
 }
 
+/* Confirm the server processed everything sent so far. */
+static bool panel_roundtrip(tr_wl_panel_t *p) {
+    if (p->x11) return tr_x11_panel_dispatch(p);
+    return wl_display_roundtrip(p->display) >= 0 && wl_display_get_error(p->display) == 0;
+}
+
 static void draw_and_commit(tr_wl_panel_t *p) {
+    if (p->x11) {
+        tr_x11_panel_present(p);
+        return;
+    }
     if (!p->configured || !p->surface || !p->shm) return;
 
     int phys_w = p->width * p->scale;
@@ -240,6 +250,15 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
         return 1;
     }
 
+    if (tr_x11_active()) {
+        tr_x11_panel_open_t opened = tr_x11_panel_open(&p);
+        if (opened != TR_X11_PANEL_OPENED) {
+            tr_panel_gfx_unload(&p.gfx);
+            return opened == TR_X11_PANEL_ALREADY_RUNNING ? 0 : 1;
+        }
+        goto window_ready;
+    }
+
     p.display = wl_display_connect(NULL);
     if (!p.display) {
         fprintf(stderr, "Could not connect to Wayland display (is WAYLAND_DISPLAY set?).\n");
@@ -257,6 +276,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
         goto cleanup;
     }
 
+window_ready:
     /* Load initial theme + state */
     if (p.cfg.theme_path && p.cfg.theme_path[0]) {
         (void)tr_omarchy_read_theme_file(p.cfg.theme_path, NULL, &p.theme);
@@ -288,26 +308,28 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
     p.last_refresh_ms = tr_panel_monotonic_ms();
     init_omarchy_watch(&p);
 
-    if (p.gfx.has_wlcursor) {
-        p.cursor_theme = p.gfx.wl_cursor_theme_load(NULL, 24, p.shm);
-        p.cursor_surface = wl_compositor_create_surface(p.compositor);
+    if (!p.x11) {
+        if (p.gfx.has_wlcursor) {
+            p.cursor_theme = p.gfx.wl_cursor_theme_load(NULL, 24, p.shm);
+            p.cursor_surface = wl_compositor_create_surface(p.compositor);
+        }
+
+        p.surface = wl_compositor_create_surface(p.compositor);
+        wl_surface_add_listener(p.surface, &tr_panel_surface_listener, &p);
+
+        p.xdg_surface = xdg_wm_base_get_xdg_surface(p.wm_base, p.surface);
+        xdg_surface_add_listener(p.xdg_surface, &tr_panel_xdg_surface_listener, &p);
+
+        p.xdg_toplevel = xdg_surface_get_toplevel(p.xdg_surface);
+        xdg_toplevel_add_listener(p.xdg_toplevel, &tr_panel_xdg_toplevel_listener, &p);
+        xdg_toplevel_set_title(p.xdg_toplevel, "TailRemote");
+        xdg_toplevel_set_app_id(p.xdg_toplevel, "tailremote");
+        xdg_toplevel_set_min_size(p.xdg_toplevel, TR_PANEL_MIN_W, TR_PANEL_MIN_H);
+        xdg_toplevel_set_max_size(p.xdg_toplevel, TR_PANEL_MAX_W, TR_PANEL_MAX_H);
+
+        wl_surface_commit(p.surface);
+        wl_display_flush(p.display);
     }
-
-    p.surface = wl_compositor_create_surface(p.compositor);
-    wl_surface_add_listener(p.surface, &tr_panel_surface_listener, &p);
-
-    p.xdg_surface = xdg_wm_base_get_xdg_surface(p.wm_base, p.surface);
-    xdg_surface_add_listener(p.xdg_surface, &tr_panel_xdg_surface_listener, &p);
-
-    p.xdg_toplevel = xdg_surface_get_toplevel(p.xdg_surface);
-    xdg_toplevel_add_listener(p.xdg_toplevel, &tr_panel_xdg_toplevel_listener, &p);
-    xdg_toplevel_set_title(p.xdg_toplevel, "TailRemote");
-    xdg_toplevel_set_app_id(p.xdg_toplevel, "tailremote");
-    xdg_toplevel_set_min_size(p.xdg_toplevel, TR_PANEL_MIN_W, TR_PANEL_MIN_H);
-    xdg_toplevel_set_max_size(p.xdg_toplevel, TR_PANEL_MAX_W, TR_PANEL_MAX_H);
-
-    wl_surface_commit(p.surface);
-    wl_display_flush(p.display);
 
     g_panel_stop = 0;
     struct sigaction sa;
@@ -316,7 +338,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
 
-    int wl_fd = wl_display_get_fd(p.display);
+    int wl_fd = p.x11 ? tr_x11_panel_fd(&p) : wl_display_get_fd(p.display);
     uint64_t fuzz_rng = p.cfg.fuzz_seed ? p.cfg.fuzz_seed : 0x5441494C52454D31ULL;
     int fuzz_done = 0;
     int fuzz_frames = 0;
@@ -326,7 +348,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
     while (p.running && !g_panel_stop) {
         if (p.cfg.fuzz_steps > 0 && p.configured && !p.dirty) {
             if (fuzz_done >= p.cfg.fuzz_steps) {
-                if (wl_display_roundtrip(p.display) < 0 || wl_display_get_error(p.display) != 0) {
+                if (!panel_roundtrip(&p)) {
                     p.running = false;
                     break;
                 }
@@ -436,7 +458,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
             if (!p.dirty) {
                 fuzz_frames++;
                 if (trace_mapped) {
-                    if (wl_display_roundtrip(p.display) < 0 || wl_display_get_error(p.display) != 0) {
+                    if (!panel_roundtrip(&p)) {
                         p.running = false;
                         break;
                     }
@@ -447,7 +469,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
             }
         }
 
-        while (wl_display_prepare_read(p.display) != 0) {
+        while (!p.x11 && wl_display_prepare_read(p.display) != 0) {
             if (wl_display_dispatch_pending(p.display) < 0) {
                 p.running = false;
                 break;
@@ -455,7 +477,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
         }
         if (!p.running) break;
 
-        if (wl_display_flush(p.display) < 0 && errno != EAGAIN) {
+        if (!p.x11 && wl_display_flush(p.display) < 0 && errno != EAGAIN) {
             wl_display_cancel_read(p.display);
             break;
         }
@@ -488,12 +510,14 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
 
         int pr = poll(pfds, nfds, timeout_ms);
         if (pr < 0) {
-            wl_display_cancel_read(p.display);
+            if (!p.x11) wl_display_cancel_read(p.display);
             if (errno == EINTR) continue;
             break;
         }
 
-        if (pr > 0 && (pfds[0].revents & POLLIN)) {
+        if (p.x11) {
+            if (!tr_x11_panel_dispatch(&p)) break;
+        } else if (pr > 0 && (pfds[0].revents & POLLIN)) {
             if (wl_display_read_events(p.display) < 0) {
                 break;
             }
@@ -528,6 +552,7 @@ cleanup:
     }
     tr_panel_curl_unload(&p.curl);
     if (p.inotify_fd >= 0) close(p.inotify_fd);
+    if (p.x11) tr_x11_panel_close(&p);
     shm_buf_destroy(&p.bufs[0]);
     shm_buf_destroy(&p.bufs[1]);
     if (p.xdg_toplevel) xdg_toplevel_destroy(p.xdg_toplevel);

@@ -4,6 +4,7 @@
 
 #include "tr_capture_internal.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
+#include "x11/tr_x11.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -380,6 +381,7 @@ static void wake_capture_thread(tr_capture_t *cap) {
 tr_capture_t *tr_capture_create(const char *display_id, int target_fps,
                                 tr_frame_cb on_frame, tr_cursor_cb on_cursor,
                                 void *userdata) {
+    TR_X11_DISPATCH(tr_x11_capture_create(display_id, target_fps, on_frame, userdata));
     if (!on_frame) {
         return NULL;
     }
@@ -424,6 +426,7 @@ tr_capture_t *tr_capture_create(const char *display_id, int target_fps,
 }
 
 int tr_capture_start(tr_capture_t *cap) {
+    TR_X11_DISPATCH(tr_x11_capture_start(cap));
     if (!cap || cap->started) {
         return -1;
     }
@@ -440,6 +443,7 @@ int tr_capture_start(tr_capture_t *cap) {
 }
 
 void tr_capture_stop(tr_capture_t *cap) {
+    TR_X11_DISPATCH(tr_x11_capture_stop(cap));
     if (!cap || !cap->started) {
         return;
     }
@@ -452,6 +456,7 @@ void tr_capture_stop(tr_capture_t *cap) {
 }
 
 void tr_capture_set_show_cursor(tr_capture_t *cap, bool show) {
+    TR_X11_DISPATCH(tr_x11_capture_set_show_cursor(cap, show));
     if (!cap) {
         return;
     }
@@ -464,6 +469,7 @@ void tr_capture_set_show_cursor(tr_capture_t *cap, bool show) {
 }
 
 void tr_capture_disable_dmabuf(tr_capture_t *cap) {
+    TR_X11_DISPATCH((void)0 /* X11 frames are always shared memory */);
     if (!cap) {
         return;
     }
@@ -474,6 +480,7 @@ void tr_capture_disable_dmabuf(tr_capture_t *cap) {
 }
 
 void tr_capture_request_settle(tr_capture_t *cap) {
+    TR_X11_DISPATCH(tr_x11_capture_request_settle(cap));
     if (!cap) {
         return;
     }
@@ -482,6 +489,7 @@ void tr_capture_request_settle(tr_capture_t *cap) {
 }
 
 void tr_capture_destroy(tr_capture_t *cap) {
+    TR_X11_DISPATCH(tr_x11_capture_destroy(cap));
     if (!cap) {
         return;
     }

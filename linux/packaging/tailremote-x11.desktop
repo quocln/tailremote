@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=TailRemote
+GenericName=Remote Desktop
+Comment=Share this desktop and connect to your other devices over Tailscale
+Exec=sh -c "systemctl --user start tailremote-host.service; exec tailremote panel"
+Icon=/usr/local/share/tailremote/web/icon.svg
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=remote;desktop;vnc;tailscale;
+StartupWMClass=tailremote
+Actions=restart;stop;
+
+[Desktop Action restart]
+Name=Restart sharing
+Exec=systemctl --user restart tailremote-host.service
+
+[Desktop Action stop]
+Name=Stop sharing
+Exec=systemctl --user stop tailremote-host.service

@@ -1,6 +1,8 @@
 #include "tr_panel_state.h"
 #include "tr_capture.h"
 #include "tr_json.h"
+#include "tr_proc.h"
+#include "x11/tr_x11.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -77,7 +79,19 @@ static bool autostart_desktop_path(char *out, size_t cap) {
     return n > 0 && (size_t)n < cap;
 }
 
+/* X11 installs run the host as a user service; an autostart entry would start a second host. */
+static bool user_service_path(const char *subdir, char *out, size_t cap) {
+    const char *home = getenv("HOME");
+    if (!tr_x11_active() || !home || !home[0]) return false;
+    int n = snprintf(out, cap, "%s/.config/systemd/user/%stailremote-host.service", home, subdir);
+    return n > 0 && (size_t)n < cap && access(out, F_OK) == 0;
+}
+
 static bool autostart_is_enabled(void) {
+    char unit[PATH_MAX];
+    if (user_service_path("", unit, sizeof(unit))) {
+        return user_service_path("default.target.wants/", unit, sizeof(unit));
+    }
     char path[PATH_MAX];
     if (!autostart_desktop_path(path, sizeof(path))) return false;
     struct stat sb;
@@ -85,6 +99,13 @@ static bool autostart_is_enabled(void) {
 }
 
 bool tr_panel_autostart_set_enabled(bool enable) {
+    char unit[PATH_MAX];
+    if (user_service_path("", unit, sizeof(unit))) {
+        const char *argv[] = { "systemctl", "--user", enable ? "enable" : "disable",
+                               "tailremote-host.service", NULL };
+        int exit_code = -1;
+        return tr_proc_capture(argv, 5000, 65536, true, NULL, NULL, &exit_code) == 0 && exit_code == 0;
+    }
     char path[PATH_MAX];
     if (!autostart_desktop_path(path, sizeof(path))) return false;
     if (!enable) {

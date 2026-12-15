@@ -1,4 +1,5 @@
 #include "tr_input_wayland_internal.h"
+#include "x11/tr_x11.h"
 /* Linux evdev mouse button codes (<linux/input-event-codes.h>) */
 enum {
     TR_BTN_LEFT   = 0x110,
@@ -284,6 +285,7 @@ static const struct wl_registry_listener k_registry_listener = {
 };
 
 tr_input_t *tr_input_create_for_display(const char *display_id) {
+    TR_X11_DISPATCH(tr_x11_input_create(display_id));
     struct tr_input *in = (struct tr_input *)calloc(1, sizeof(*in));
     if (!in) {
         return NULL;
@@ -339,6 +341,7 @@ tr_input_t *tr_input_create(void) {
 }
 
 void tr_input_set_output(tr_input_t *in, const char *display_id) {
+    TR_X11_DISPATCH(tr_x11_input_set_output(in, display_id));
     if (!in) {
         return;
     }
@@ -358,6 +361,7 @@ void tr_input_set_output(tr_input_t *in, const char *display_id) {
 }
 
 void tr_input_destroy(tr_input_t *in) {
+    TR_X11_DISPATCH(tr_x11_input_destroy(in));
     if (!in) {
         return;
     }
@@ -425,6 +429,7 @@ void tr_input_destroy(tr_input_t *in) {
 }
 
 void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y) {
+    TR_X11_DISPATCH(tr_x11_input_mouse_move(in, norm_x, norm_y));
     if (!in) {
         return;
     }
@@ -450,6 +455,7 @@ void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y) {
 }
 
 void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
+    TR_X11_DISPATCH(tr_x11_input_mouse_button(in, button_index, down));
     if (!in || button_index > 4u) {
         return;
     }
@@ -480,6 +486,7 @@ void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
 }
 
 void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
+    TR_X11_DISPATCH(tr_x11_input_mouse_wheel(in, dx, dy));
     if (!in) {
         return;
     }
@@ -517,6 +524,7 @@ void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
 }
 
 void tr_input_release_all(tr_input_t *in) {
+    TR_X11_DISPATCH(tr_x11_input_release_all(in));
     if (!in) {
         return;
     }
@@ -566,6 +574,7 @@ void tr_input_release_all(tr_input_t *in) {
 }
 
 void tr_input_set_idle_inhibit(tr_input_t *in, bool active) {
+    TR_X11_DISPATCH((void)0 /* X11 capture resets the screen saver itself */);
     if (!in) {
         return;
     }
